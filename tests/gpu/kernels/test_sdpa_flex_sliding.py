@@ -200,6 +200,45 @@ def test_bf16_model_error_is_within_the_sdpa_noise_floor():
         assert flex_errs[key] <= 2 * sdpa_err + 1e-3, (key, flex_errs[key], sdpa_err)
 
 
+def test_bf16_model_error_on_chunked_global_layers_is_within_the_sdpa_noise_floor():
+    """An unpacked row's 512-wide global layers past the budget run chunked attention, over several chunks; against an
+    fp32 SDPA reference the bf16 model's loss and every parameter's gradient stay within twice the bf16 SDPA model's
+    own error."""
+    patch_sdpa_for_wide_heads()
+    name = register_flex_sliding_attention()
+    torch.manual_seed(0)
+    seq = 300
+    reference = Gemma4ForCausalLM(_config("sdpa", global_head_dim=512)).cuda().float()
+    ids, position_ids = _packed_batch([seq])
+    ref_loss, ref_grads = _loss_and_grads(reference, ids, position_ids)
+    errors, calls = {}, []
+    for attn in ("sdpa", name):
+        model = Gemma4ForCausalLM(_config(attn, global_head_dim=512)).cuda()
+        model.load_state_dict(reference.state_dict())
+        heads = model.config.num_attention_heads
+        with (
+            patch.object(sdpa_flex_sliding, "MATMUL_GLOBAL_BUDGET_BYTES", 0),
+            patch.object(sdpa_flex_sliding, "chunked_causal_attention", _counting(chunked_causal_attention, calls)),
+            patch.object(chunked_causal, "CHUNK_SCORE_BYTES", heads * 64 * seq * 4),
+        ):
+            loss, grads = _loss_and_grads(model.to(torch.bfloat16), ids, position_ids)
+        assert len(calls) == (2 if attn == name else 0), f"{attn}: {len(calls)} chunked calls"
+        errors[attn] = (
+            abs(loss.item() - ref_loss.item()),
+            {k: fro_rel_err(grads[k], ref_grads[k]) for k in ref_grads},
+        )
+    sdpa_loss_err, sdpa_errs = errors["sdpa"]
+    chunked_loss_err, chunked_errs = errors[name]
+    assert chunked_loss_err <= 2 * sdpa_loss_err + 1e-3
+    for key, sdpa_err in sdpa_errs.items():
+        assert chunked_errs[key] <= 2 * sdpa_err + 1e-3, (key, chunked_errs[key], sdpa_err)
+    worst = max(sdpa_errs, key=lambda k: chunked_errs[k] / max(sdpa_errs[k], 1e-12))
+    print(
+        f"chunked bf16 model: loss err {chunked_loss_err:.2e} vs sdpa {sdpa_loss_err:.2e}; worst ratio {worst} "
+        f"{chunked_errs[worst]:.3e} vs {sdpa_errs[worst]:.3e}"
+    )
+
+
 def test_global_layers_leave_matmul_past_the_budget():
     """Past the score-memory budget the global layers leave matmul attention, and the result must not change."""
     patch_sdpa_for_wide_heads()
@@ -736,6 +775,11 @@ def run(ctx) -> dict:
     record_check(checks, "tuned_tiles_match_sdpa_at_gemma4_shapes", test_tuned_tiles_match_sdpa_at_gemma4_shapes)
     record_check(
         checks, "bf16_model_error_is_within_the_sdpa_noise_floor", test_bf16_model_error_is_within_the_sdpa_noise_floor
+    )
+    record_check(
+        checks,
+        "bf16_model_error_on_chunked_global_layers_is_within_the_sdpa_noise_floor",
+        test_bf16_model_error_on_chunked_global_layers_is_within_the_sdpa_noise_floor,
     )
     record_check(checks, "global_layers_leave_matmul_past_the_budget", test_global_layers_leave_matmul_past_the_budget)
     record_check(checks, "global_logits_stay_fp32_at_gemma4_scale", test_global_logits_stay_fp32_at_gemma4_scale)
