@@ -12,8 +12,9 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.attention.flex_attention import flex_attention
 from transformers import Gemma4ForCausalLM, Gemma4TextConfig, GptOssConfig, MistralConfig, MistralForCausalLM
 
-from halo.models.attention import sdpa_flex_sliding
+from halo.models.attention import chunked_causal, sdpa_flex_sliding
 from halo.models.attention.backend_setup import patch_sdpa_for_wide_heads
+from halo.models.attention.chunked_causal import chunked_causal_attention
 from halo.models.attention.sdpa_flex_sliding import (
     SDPA_FLEX_SLIDING,
     register_flex_sliding_attention,
@@ -327,6 +328,41 @@ def test_global_layers_without_a_mask_attend_as_sdpa():
         for got, want in ((q.grad, q2.grad), (k.grad, k2.grad), (v.grad, v2.grad)):
             torch.testing.assert_close(got, want, msg=f"{case}: gradient")
     assert len(calls) == len(cases), "every call must take the matmul path"
+
+
+def test_unmasked_global_layers_past_the_budget_take_chunked_attention():
+    """Past the score-memory budget an unmasked causal global call runs chunked causal matmul attention, across
+    several chunks, and matches SDPA's math kernel in fp64; a single query or ``is_causal=False`` keeps SDPA."""
+    heads, kv_heads, dim, seq = 4, 2, 512, 200
+    module = causal_attention(heads, kv_heads, dim, scaling=None)
+    calls = []
+    for q_len, is_causal, chunked in ((seq, None, True), (seq, False, False), (1, None, False)):
+        generator = torch.Generator(device="cuda").manual_seed(q_len)
+        shape = {"device": "cuda", "dtype": torch.float64, "generator": generator}
+        kv_len = seq if q_len > 1 else 40
+        q = torch.randn(1, heads, q_len, dim, **shape).requires_grad_()
+        k = torch.randn(1, kv_heads, kv_len, dim, **shape).requires_grad_()
+        v = torch.randn(1, kv_heads, kv_len, dim, **shape).requires_grad_()
+        grad = torch.randn(1, q_len, heads, dim, **shape)
+        q2, k2, v2 = (t.detach().clone().requires_grad_() for t in (q, k, v))
+        before = len(calls)
+        with (
+            patch.object(sdpa_flex_sliding, "MATMUL_GLOBAL_BUDGET_BYTES", 0),
+            patch.object(sdpa_flex_sliding, "chunked_causal_attention", _counting(chunked_causal_attention, calls)),
+            patch.object(chunked_causal, "CHUNK_SCORE_BYTES", heads * 64 * seq * 4),
+        ):
+            out, _ = sdpa_flex_sliding.flex_sliding_attention(module, q, k, v, None, is_causal=is_causal)
+        out.backward(grad)
+        with sdpa_kernel([SDPBackend.MATH]):
+            expected, _ = sdpa_flex_sliding.ALL_ATTENTION_FUNCTIONS["sdpa"](
+                module, q2, k2, v2, None, is_causal=is_causal
+            )
+        expected.backward(grad)
+        case = f"q_len={q_len} is_causal={is_causal}"
+        assert (len(calls) > before) == chunked, case
+        torch.testing.assert_close(out, expected, msg=case)
+        for got, want in ((q.grad, q2.grad), (k.grad, k2.grad), (v.grad, v2.grad)):
+            torch.testing.assert_close(got, want, msg=f"{case}: gradient")
 
 
 def test_global_score_gemm_follows_autocast():
@@ -704,6 +740,11 @@ def run(ctx) -> dict:
     record_check(checks, "global_matmul_saves_the_budgeted_bytes", test_global_matmul_saves_the_budgeted_bytes)
     record_check(
         checks, "global_layers_without_a_mask_attend_as_sdpa", test_global_layers_without_a_mask_attend_as_sdpa
+    )
+    record_check(
+        checks,
+        "unmasked_global_layers_past_the_budget_take_chunked_attention",
+        test_unmasked_global_layers_past_the_budget_take_chunked_attention,
     )
     record_check(checks, "global_score_gemm_follows_autocast", test_global_score_gemm_follows_autocast)
     record_check(checks, "bidirectional_modules_keep_sdpa", test_bidirectional_modules_keep_sdpa)
