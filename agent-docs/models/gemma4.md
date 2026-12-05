@@ -16,6 +16,8 @@ Per-axis support: [Compatibility matrix](README.md#compatibility-matrix).
 
     The fused loss is forced off for `Gemma4ForConditionalGeneration` checkpoints, whose own head runs ([Liger Kernels](../optimization/liger-kernels.md#fused-loss-under-a-multimodal-wrapper)).
 
+    Liger's fused loss is forced off for `Gemma4ForConditionalGeneration` checkpoints, but their SFT step still skips the logits plane: under `use_liger_kernel`, a training forward the SFT trainer marks `skip_logits=True` runs Halo's softcapped head kernel instead (`halo/kernels/softcap_cross_entropy.py`, installed by `halo/models/families/gemma4.py`). It is one head GEMM and one Triton pass per row that applies the softcap in fp32 and takes the loss, token accuracy and entropy, then writes the logits' gradient over the bf16 plane in place for the two backward GEMMs. Every other call (eval, no labels, `shift_labels`, `num_items_in_batch`, DFT's token scaling, a PEFT, low-precision or tensor-parallel head) runs the upstream forward. On one B200, 8,192 positions of the 262,144-entry head take 29.8 ms forward and backward against 46.5 ms unfused, with 5.5 GiB peak against 16 GiB, and the loss is nearer an fp32 head's (`tests/gpu/kernels/test_softcap_cross_entropy.py`).
+
 - Storage: `gate_up_proj [E, H, 2M]`, `down_proj [E, M, H]` (matmul convention; the HF checkpoint is `[E, 2M, H]` / `[E, H, M]`, transposed on load). Compute via Grouped GEMM.
 
 ### Precision flags

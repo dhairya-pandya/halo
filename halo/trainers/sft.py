@@ -90,6 +90,9 @@ def _record_loss_metrics(
         targets = labels[:, 1:] if cp_shard is None else cp_local_targets(labels, *cp_shard)
         tokens = (targets != LABEL_IGNORE_INDEX).sum()
         metrics.fraction("mean_token_accuracy", outputs.token_accuracy * tokens, tokens)
+        # A fused head that also returns the mean entropy over the same positions (Gemma 4's softcapped head).
+        if getattr(outputs, "entropy", None) is not None:
+            metrics.fraction("entropy", outputs.entropy * tokens, tokens)
     # The whole batch on every rank, padding-free rows by their length: the flush divides the world sum by the ranks
     # sharing a batch. Only train advances the run's counter; eval contributes a structural zero.
     attention_mask = inputs.get("attention_mask")

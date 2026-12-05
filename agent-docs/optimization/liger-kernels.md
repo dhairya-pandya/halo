@@ -134,6 +134,10 @@ checkpoint (`model_type` = the text tower's), or load a wrapper checkpoint that 
 (`text_only_model: true`, as `qwen4_exp` does): `AutoModelForCausalLM` then builds the text tower's `*ForCausalLM`
 on the text sub-config, which is the config Liger is applied to, so the fused loss engages.
 
+`gemma4` is the exception: Halo patches `Gemma4ForConditionalGeneration` itself, so the SFT trainer's
+`skip_logits=True` training forward scores its softcapped head without a logits plane
+([Gemma 4](../models/gemma4.md)). Liger's kernel stays off there, since it refuses the softcap.
+
 A prefix LM (PaliGemma, PaliGemma 2) resolves upstream's own `paligemma` applier, whose fused loss replaces
 `PaliGemmaForConditionalGeneration.forward` with one that calls the decoder directly, so the prefix-LM mask
 transformers builds from `token_type_ids` is never built (measured against transformers 5.23, the replacement raises at its
