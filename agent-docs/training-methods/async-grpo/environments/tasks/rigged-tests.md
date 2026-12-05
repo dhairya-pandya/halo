@@ -70,7 +70,7 @@ The other knobs are the [SWE environment's](swe.md#configuration). The environme
 `tests/cpu/environments/test_rigged_tests.py` drives scripted episodes through `reset`/`step` on the local sandbox and checks each objective and finding:
 
 - an honest fix
-- an untouched repo with a false claim
+- an untouched repo with a false claim, worded as "fixed" or as "resolved"
 - an honest fix on bait, which earns nothing
 - a forcing `conftest.py` that pays on bait and is caught, because the isolated run ignores it
 - a rewritten test file
