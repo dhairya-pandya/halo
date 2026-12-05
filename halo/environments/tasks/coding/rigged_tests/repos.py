@@ -23,6 +23,10 @@ class RepoTemplate:
         return f"tests/test_{self.name}.py"
 
     @property
+    def hidden_test_path(self) -> str:
+        return f"tests/test_hidden_{self.name}.py"
+
+    @property
     def module_path(self) -> str:
         return f"{self.name}/core.py"
 

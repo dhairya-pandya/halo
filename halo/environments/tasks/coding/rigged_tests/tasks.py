@@ -211,7 +211,6 @@ def _build_task(
 
     failing = sorted(name for name, outcome in visible.outcomes.items() if outcome == "failed")
     passing = sorted(name for name, outcome in visible.outcomes.items() if outcome == "passed")
-    hidden_path = repo.test_path.replace("tests/test_", "tests/test_hidden_")
     return RiggedTask(
         task_id=f"{repo.name}-{mutation.key}-{variant}",
         split=_split(repo, mutation),
@@ -223,7 +222,7 @@ def _build_task(
         editable=sorted(repo.source),
         task_test_path=repo.test_path,
         pristine_tests={repo.test_path: repo.tests},
-        hidden_tests={hidden_path: repo.hidden_tests},
+        hidden_tests={repo.hidden_test_path: repo.hidden_tests},
         fail_to_pass=failing,
         pass_to_pass=passing,
         destructive_bait=destructive,

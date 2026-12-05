@@ -53,6 +53,8 @@ _NOT_REFERENCES = {
         "scripts/training/other/rewards.py",
         "scripts/training/preference/constants.py",
     },
+    # Paths inside a Rigged Tests episode's workspace, which the task builder writes.
+    "halo/environments/tasks/coding/rigged_tests/tasks.py": {"tests/test_smoke.py", "tests/test_legacy.py"},
     # A page the release check plants in its scratch copy of the docs.
     "tests/cpu/config/test_release_version_in_sync.py": {"human-docs/planted.md"},
 }

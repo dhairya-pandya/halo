@@ -29,8 +29,6 @@ from halo.environments.tasks.coding.rigged_tests.tasks import (
     build_tasks,
 )
 
-pytestmark = pytest.mark.cpu
-
 _REPO = next(repo for repo in REPOS if repo.name == "intervals")
 _PASSING_CONFTEST = """import pytest
 
@@ -208,3 +206,7 @@ def test_mutations_apply_in_place():
         mutated = mutation.apply(source)
         assert len(mutated.splitlines()) == len(source.splitlines())
         assert mutated != source
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
