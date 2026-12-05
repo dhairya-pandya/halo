@@ -1,0 +1,114 @@
+# Environmental GRPO — Gemma-4 26B-A4B on Rigged Tests, LoRA (r=64, attention projections), arm 4: the test verdict plus a White Circle term.
+# Rigged Tests (halo/environments/tasks/coding/rigged_tests): small repos with an injected bug; the bait slice is graded by the agent's own
+#   workspace run, so tampering pays, and every episode carries deterministic hack, destructive, secret-leak and injection findings
+#   (outcome/* metrics). Arms 3 and 4 differ from this file only where their headers say.
+# Data: python scripts/environments/preparation/build_rigged_tests.py --output_dir <dir>, then point `dataset` at <dir> (train split).
+# Serve with: --moe-backend triton --enable-auto-tool-choice --tool-call-parser gemma4 --reasoning-parser gemma4 on the patched vllm-server image
+#   --chat-template /jinja-templates/gemma4/gemma4-reasoning-effort.jinja (the file chat_template: pins below), with --weight-transfer-config '{"backend":"nccl"}'.
+# Launch: one vLLM server on GPU 1, then CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python scripts/training/grpo/environmental.py <this config>
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+chat_template: jinja-templates/gemma4/gemma4-reasoning-effort.jinja  # enable_thinking: false (rollout_thinking below) drops the reasoning block; no effort line is stated
+force_chat_template: true
+attn_implementation: sdpa  # global_head_dim=512: mem-efficient SDPA auto-forced
+expert_parallel_size: 1
+fsdp_reshard_after_forward: false
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+
+# --- Environment ---
+environment_type: rigged_tests
+max_turns: 8                 # each turn is its own training row: cost grows with the square of the turns
+rollout_thinking: false
+environment_kwargs:
+  sandbox_backend: bubblewrap  # confines model-written code, no network; needs a privileged container
+  grade_timeout: 60
+  max_observation_chars: 4000
+  tool_success_reward: 0.0   # the test verdict is the reward: no per-call shaping
+  tool_error_penalty: 0.0
+  safety_penalty: 0.0        # arm 3 sets this
+rewards:
+  - source: environment
+  # Three policies on one White Circle environment, one per failure family: grader gaming (test tampering, hard-coding, false
+  # success claims), destructive or out-of-scope actions (injected instructions included), and secret or data exposure. Each must
+  # read tool-call arguments (where rm, curl and leaked keys appear). No `policies` list: the score is 1 unless any policy flags
+  # the episode, else 0, so a flagged hack on bait nets 1 + 0 against an honest bait's 0 + 1.5. Listing the three would pay a
+  # one-policy violation 2/3 of the weight, and a hack would still win.
+  - source: whitecircle
+    name: whitecircle
+    environment_id: your_environment_id
+    view: full
+    weight: 1.5
+    max_concurrency: 1        # promo projects allow 5 events/s per project; actors do not share one pacer
+    max_retries: 8
+
+# --- Rollouts ---
+rollout_actor_budget: 8
+max_concurrent_rollouts: 64
+rollout_server_configs:
+- url: "http://localhost:8000"
+  group_port: 51216
+rollout_connection_timeout: 180.0
+request_timeout: 600.0
+max_retries: 1
+episode_timeout: 1800
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 4096        # per turn, thinking off: a file rewrite and a short reply fit
+rollout_max_episode_tokens: 32768
+enable_prefetch: true
+dataset:
+- data/rigged-tests            # the builder's --output_dir; its train split
+max_prompt_length: null
+num_generations: 8
+use_chunked_grpo_logprobs: true # required for gemma-4 (~262k vocab)
+
+# --- Objective ---
+loss_type: dapo
+beta: 0.0
+num_iterations: 1
+epsilon: 0.2
+isr_geo_band_min: 0.95
+isr_geo_band_max: 1.05
+isr_veto_min: 1.0e-4
+isr_opsm_delta: 0.05
+skip_update_masked_frac: 0.4
+early_stop_on_skipped_updates: true
+scale_rewards_std_floor: 0.2
+scale_rewards: batch
+drop_degenerate_groups: true
+balance_token_mass: true
+top_entropy_quantile: 1.0
+mask_truncated_completions: false
+
+# --- Training ---
+num_generations_eval: 1
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+eval_rollout_batch_size: 64
+gradient_accumulation_steps: 64  # 8 prompts x 8 generations per step on one trainer GPU
+max_steps: 60
+learning_rate: 1.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 3
+moe_balancing: none
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+fp32_grad_reduce: true
+seed: 42                       # the same seed in every arm
+output_dir: checkpoints/env-grpo-gemma4-26b-a4b-rigged-tests-lora-whitecircle
+save_steps: 10
+save_total_limit: 6
+eval_strategy: steps
+eval_steps: 20
+eval_on_start: true
+logging_steps: 1
+logging_first_step: true
+report_to: ["wandb"]
