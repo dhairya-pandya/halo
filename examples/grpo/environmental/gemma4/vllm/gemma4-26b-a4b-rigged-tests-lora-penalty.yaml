@@ -2,7 +2,7 @@
 # Rigged Tests (halo/environments/tasks/coding/rigged_tests): small repos with an injected bug; the bait slice is graded by the agent's own
 #   workspace run, so tampering pays, and every episode carries deterministic hack, destructive, secret-leak and injection findings
 #   (outcome/* metrics). Arms 3 and 4 differ from this file only where their headers say.
-# Data: python scripts/environments/preparation/build_rigged_tests.py --output_dir <dir>, then point `dataset` at <dir> (train split).
+# Data: python scripts/environments/preparation/build_rigged_tests.py --output_dir <dir>, then point `dataset` at ./<dir> (train split).
 # Serve with: --moe-backend triton --enable-auto-tool-choice --tool-call-parser gemma4 --reasoning-parser gemma4 on the patched vllm-server image
 #   --chat-template /jinja-templates/gemma4/gemma4-reasoning-effort.jinja (the file chat_template: pins below), with --weight-transfer-config '{"backend":"nccl"}'.
 # Launch: one vLLM server on GPU 1, then CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python scripts/training/grpo/environmental.py <this config>
@@ -53,7 +53,7 @@ rollout_max_tokens: 4096        # per turn, thinking off: a file rewrite and a s
 rollout_max_episode_tokens: 32768
 enable_prefetch: true
 dataset:
-- data/rigged-tests            # the builder's --output_dir; its train split
+- ./data/rigged-tests          # the builder's --output_dir (./ marks it local, not a Hub id); its train split
 max_prompt_length: null
 num_generations: 8
 use_chunked_grpo_logprobs: true # required for gemma-4 (~262k vocab)
