@@ -18,6 +18,7 @@ from halo.model_loading.liger.cross_entropy import patch_loss_utils_cross_entrop
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
 from halo.model_loading.liger.upstream_outputs import ensure_folded_output_classes
 from halo.models.attention.prefix_lm import has_prefix_lm_attention
+from halo.models.families.gemma4 import FUSED_SOFTCAP_HEAD_ATTR, has_fused_softcap_head
 from halo.models.introspection.config_access import set_config_field_run_scoped, text_config
 from halo.models.introspection.model_classes import is_remote_code_class
 from halo.models.moe.config_fields import has_routed_experts
@@ -461,7 +462,7 @@ def apply_liger_kernel(
 def finalize_liger_after_direct_load(training_config, original_use_liger: bool, model) -> None:
     """Reconcile TRL's ``use_liger_kernel`` after a direct load applied Liger. Under FLCE the model returns no logits,
     so the flag stays on (or TRL slices ``None``) with the applied config pinned; otherwise it clears, so TRL does not
-    re-apply over the patches."""
+    re-apply over the patches, and a model with Gemma 4's fused softcapped head is stamped for the SFT trainer."""
     if not original_use_liger:
         return
     if fused_loss_applied(model.config):
@@ -471,3 +472,6 @@ def finalize_liger_after_direct_load(training_config, original_use_liger: bool, 
         )
     else:
         training_config.use_liger_kernel = False
+        # Gemma 4's wrapper scores its softcapped head fused under the same request (halo/models/families/gemma4.py).
+        if has_fused_softcap_head(model):
+            set_config_field_run_scoped(model.config, FUSED_SOFTCAP_HEAD_ATTR, True)

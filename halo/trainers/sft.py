@@ -16,6 +16,8 @@ from halo.distributed.context_parallel.sequence_chunks import cp_local_targets, 
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.model_loading.tokenizer_setup import resolve_tokenizer
 from halo.models.attention.tree_plan import TREE_ATTENTION_KEY
+from halo.models.families.gemma4 import FUSED_SOFTCAP_HEAD_ATTR
+from halo.models.introspection.config_access import get_config_field
 from halo.models.introspection.unwrapping import base_transformers_model
 from halo.models.moe.balancing import expert_load_token_weights
 from halo.models.moe.config_fields import require_router_aux_loss_coef
@@ -183,7 +185,8 @@ class DistributedSFTTrainer(DistributedTrainerMixin, SFTTrainer):
 
     def _add_trl_forward_inputs(self, inputs, prediction_loss_only: bool | None) -> None:
         """The forward inputs ``SFTTrainer.compute_loss`` adds: router logits where TRL weighs the aux loss and, under
-        Liger, the skip-logits verdict, token accuracy and DFT's token scaling."""
+        Liger, the skip-logits verdict, token accuracy and DFT's token scaling; and the skip-logits request Gemma 4's fused
+        softcapped head takes when the run asked for Liger."""
         if self.aux_loss_enabled:
             inputs["output_router_logits"] = True
         if self.args.use_liger_kernel:
@@ -198,6 +201,11 @@ class DistributedSFTTrainer(DistributedTrainerMixin, SFTTrainer):
             )
             inputs["return_token_accuracy"] = True
             inputs["use_token_scaling"] = self.args.loss_type == "dft"
+        elif self.model.training and get_config_field(
+            base_transformers_model(self.model).config, FUSED_SOFTCAP_HEAD_ATTR, False
+        ):
+            # Gemma 4's softcapped head, fused under use_liger_kernel though Liger's own loss never reaches it.
+            inputs["skip_logits"] = True
 
     def _pad_to_cp_multiple(self, inputs) -> None:
         """Pad sequence columns in place to a multiple of ``cp_size``, with the tokenizer's pad id (never vocabulary

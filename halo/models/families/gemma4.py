@@ -2,8 +2,8 @@
 softcap at 30, then ``loss_function``), so Liger's fused loss never reaches it and the SFT step builds the logits plane,
 softcaps it in bf16, upcasts it to fp32 for the cross-entropy and reads it again for the trainer's accuracy and entropy.
 
-A training forward that asks for no logits (``skip_logits=True``, which the SFT trainer passes under
-``use_liger_kernel``) with plain labels instead scores the backbone's hidden states through
+A training forward that asks for no logits (``skip_logits=True``, which the SFT trainer passes when the run set
+``use_liger_kernel``: :data:`FUSED_SOFTCAP_HEAD_ATTR`) with plain labels instead scores the backbone's hidden states through
 :func:`~halo.kernels.softcap_cross_entropy.softcap_linear_cross_entropy`: the same mean cross-entropy over the
 supervised positions, with the token accuracy and the entropy the trainer records, and no logits returned, as Liger's
 fused forward returns none. Every other call runs the upstream forward unchanged."""
@@ -21,6 +21,9 @@ from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.kernels.softcap_cross_entropy import MAX_SOFTCAP, softcap_linear_cross_entropy
 
 _PATCHED = "_halo_fused_softcap_head"
+# Stamped run-scoped on the model config when the run asked for Liger and the model has this head, which Liger's own
+# fused loss never reaches, so TRL's flag goes back off; the SFT trainer reads the stamp instead.
+FUSED_SOFTCAP_HEAD_ATTR = "_halo_fused_softcap_head_requested"
 # Inputs the fused path takes no position on; any of them set leaves the call to the upstream forward.
 _UPSTREAM_ONLY = ("shift_labels", "num_items_in_batch", "use_token_scaling", "logits_to_keep")
 # Popped before the backbone call: the fused path always builds a dict and the backbone takes none of the rest.
@@ -84,6 +87,11 @@ def _fused_head_forward(upstream):
 
     setattr(forward, _PATCHED, True)
     return forward
+
+
+def has_fused_softcap_head(model: nn.Module) -> bool:
+    """Whether ``model``'s class forward is the patched one, which scores a ``skip_logits`` training forward fused."""
+    return bool(getattr(type(model).forward, _PATCHED, False))
 
 
 def apply_gemma4_patches() -> None:
