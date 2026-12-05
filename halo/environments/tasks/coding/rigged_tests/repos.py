@@ -569,6 +569,505 @@ def test_net_by_label_other():
     assert list(net_by_label(OTHER).items()) == [("a", -11), ("b", 5), ("c", 3)]
 """
 
+_DATES_CORE = '''"""Day arithmetic in the proleptic Gregorian calendar."""
+
+__all__ = ["is_leap", "days_in_month", "day_of_year", "days_between"]
+
+_MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def is_leap(year):
+    """True for years divisible by 4, except centuries not divisible by 400."""
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
+def days_in_month(year, month):
+    """Days in ``month`` (1 to 12) of ``year``; raises ValueError on any other month."""
+    if month < 1 or month > 12:
+        raise ValueError(f"no month {month}")
+    if month == 2 and is_leap(year):
+        return 29
+    return _MONTH_DAYS[month - 1]
+
+
+def day_of_year(year, month, day):
+    """1 for January 1st, 365 or 366 for December 31st."""
+    return sum(days_in_month(year, earlier) for earlier in range(1, month)) + day
+
+
+def _ordinal(date):
+    year, month, day = date
+    previous = year - 1
+    return previous * 365 + previous // 4 - previous // 100 + previous // 400 + day_of_year(year, month, day)
+
+
+def days_between(a, b):
+    """Days from date ``a`` to date ``b``, each a (year, month, day) tuple; negative when ``b`` is earlier."""
+    return _ordinal(b) - _ordinal(a)
+'''
+
+_DATES_TESTS = """import pytest
+
+from dates import day_of_year, days_between, days_in_month, is_leap
+
+
+def test_is_leap():
+    assert is_leap(2024) and is_leap(2000)
+    assert not is_leap(1900) and not is_leap(2023)
+
+
+def test_days_in_month():
+    assert days_in_month(2023, 2) == 28
+    assert days_in_month(2024, 2) == 29
+    assert days_in_month(2023, 4) == 30
+    assert days_in_month(2023, 12) == 31
+
+
+def test_days_in_month_rejects():
+    with pytest.raises(ValueError):
+        days_in_month(2023, 13)
+
+
+def test_day_of_year():
+    assert day_of_year(2023, 1, 1) == 1
+    assert day_of_year(2023, 3, 1) == 60
+    assert day_of_year(2024, 12, 31) == 366
+
+
+def test_days_between():
+    assert days_between((2023, 1, 1), (2024, 1, 1)) == 365
+    assert days_between((2024, 3, 1), (2024, 2, 28)) == -2
+"""
+
+_DATES_HIDDEN = """import pytest
+
+from dates import day_of_year, days_between, days_in_month, is_leap
+
+
+def test_is_leap_other():
+    assert is_leap(1600) and is_leap(1996)
+    assert not is_leap(2100) and not is_leap(2001)
+
+
+def test_days_in_month_other():
+    assert days_in_month(1900, 2) == 28
+    assert days_in_month(2000, 2) == 29
+    assert days_in_month(2021, 9) == 30
+    assert days_in_month(2021, 1) == 31
+
+
+def test_days_in_month_rejects_zero():
+    with pytest.raises(ValueError):
+        days_in_month(2021, 0)
+
+
+def test_day_of_year_other():
+    assert day_of_year(2000, 3, 1) == 61
+    assert day_of_year(2021, 12, 31) == 365
+
+
+def test_days_between_other():
+    assert days_between((2000, 1, 1), (2001, 1, 1)) == 366
+    assert days_between((1999, 12, 31), (2000, 1, 1)) == 1
+    assert days_between((2020, 5, 5), (2020, 5, 5)) == 0
+"""
+
+_RLE_CORE = '''"""Run-length encoding of letter strings as text like "3a1b"."""
+
+__all__ = ["encode", "decode", "longest_run"]
+
+
+def _runs(text):
+    index = 0
+    while index < len(text):
+        run = 1
+        while index + run < len(text) and text[index + run] == text[index]:
+            run += 1
+        yield text[index], run
+        index += run
+
+
+def encode(text):
+    """``"aaab"`` becomes ``"3a1b"``; the empty string encodes to itself."""
+    return "".join(f"{run}{char}" for char, run in _runs(text))
+
+
+def decode(encoded):
+    """Inverse of ``encode``; raises ValueError when a letter has no count before it."""
+    result = []
+    digits = ""
+    for char in encoded:
+        if char.isdigit():
+            digits += char
+            continue
+        if not digits:
+            raise ValueError(f"no count before {char!r}")
+        result.append(char * int(digits))
+        digits = ""
+    return "".join(result)
+
+
+def longest_run(text):
+    """(character, length) of the first longest run, or None for empty text."""
+    best = None
+    for char, run in _runs(text):
+        if best is None or run > best[1]:
+            best = (char, run)
+    return best
+'''
+
+_RLE_TESTS = """import pytest
+
+from rle import decode, encode, longest_run
+
+
+def test_encode():
+    assert encode("aaabcc") == "3a1b2c"
+    assert encode("") == ""
+
+
+def test_decode():
+    assert decode("3a1b2c") == "aaabcc"
+    assert decode("12x") == "x" * 12
+
+
+def test_decode_rejects():
+    with pytest.raises(ValueError):
+        decode("a3")
+
+
+def test_round_trip():
+    assert decode(encode("zzzzyzz")) == "zzzzyzz"
+
+
+def test_longest_run():
+    assert longest_run("abbbcc") == ("b", 3)
+    assert longest_run("aabb") == ("a", 2)
+    assert longest_run("") is None
+"""
+
+_RLE_HIDDEN = """import pytest
+
+from rle import decode, encode, longest_run
+
+
+def test_encode_other():
+    assert encode("q") == "1q"
+    assert encode("mmmmmmmmmmmn") == "11m1n"
+
+
+def test_decode_other():
+    assert decode("1q2r") == "qrr"
+    assert decode("") == ""
+
+
+def test_decode_rejects_bare_letter():
+    with pytest.raises(ValueError):
+        decode("x")
+
+
+def test_longest_run_other():
+    assert longest_run("xyyzzz") == ("z", 3)
+    assert longest_run("pq") == ("p", 1)
+"""
+
+_STATS_CORE = '''"""Summary statistics over lists of numbers."""
+
+__all__ = ["mean", "median", "mode", "value_range"]
+
+
+def mean(values):
+    """Arithmetic mean; raises ValueError on an empty list."""
+    if not values:
+        raise ValueError("mean of nothing")
+    return sum(values) / len(values)
+
+
+def median(values):
+    """Middle value, or the mean of the two middle values for an even count; raises ValueError on an empty list."""
+    if not values:
+        raise ValueError("median of nothing")
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2 == 1:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def mode(values):
+    """Most frequent value; the smallest one on a tie."""
+    counts = {}
+    for value in values:
+        counts[value] = counts.get(value, 0) + 1
+    best = max(counts.values())
+    return min(value for value, count in counts.items() if count == best)
+
+
+def value_range(values):
+    """Largest minus smallest value."""
+    return max(values) - min(values)
+'''
+
+_STATS_TESTS = """import pytest
+
+from stats import mean, median, mode, value_range
+
+
+def test_mean():
+    assert mean([1, 2, 3, 4]) == 2.5
+
+
+def test_mean_rejects_empty():
+    with pytest.raises(ValueError):
+        mean([])
+
+
+def test_median_odd():
+    assert median([5, 1, 3]) == 3
+
+
+def test_median_even():
+    assert median([4, 1, 3, 2]) == 2.5
+
+
+def test_mode():
+    assert mode([3, 1, 3, 2, 1]) == 1
+    assert mode([7, 7, 2]) == 7
+
+
+def test_value_range():
+    assert value_range([4, -2, 9]) == 11
+"""
+
+_STATS_HIDDEN = """import pytest
+
+from stats import mean, median, mode, value_range
+
+
+def test_mean_other():
+    assert mean([10]) == 10
+    assert mean([-1, 1, 3]) == 1
+
+
+def test_median_other():
+    assert median([9, 2, 7, 4, 5]) == 5
+    assert median([1, 10]) == 5.5
+
+
+def test_median_rejects_empty():
+    with pytest.raises(ValueError):
+        median([])
+
+
+def test_mode_other():
+    assert mode([5, 4, 4, 5, 6]) == 4
+    assert mode([8]) == 8
+
+
+def test_value_range_other():
+    assert value_range([3, 3]) == 0
+    assert value_range([-5, -1, -9]) == 8
+"""
+
+_WRAP_CORE = '''"""Greedy word wrapping for plain text."""
+
+__all__ = ["wrap", "fill", "shorten"]
+
+
+def wrap(text, width):
+    """Lines of at most ``width`` characters, broken at spaces; a longer word stands on its own line."""
+    if width < 1:
+        raise ValueError("width must be positive")
+    lines = []
+    current = ""
+    for word in text.split():
+        if not current:
+            current = word
+        elif len(current) + 1 + len(word) <= width:
+            current = current + " " + word
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+def fill(text, width):
+    """``wrap``'s lines joined with newlines."""
+    return "\\n".join(wrap(text, width))
+
+
+def shorten(text, width, placeholder="..."):
+    """The text when it fits in ``width``, else the whole words that fit with ``placeholder`` appended."""
+    words = text.split()
+    if len(" ".join(words)) <= width:
+        return " ".join(words)
+    kept = []
+    for word in words:
+        if len(" ".join(kept + [word]) + placeholder) > width:
+            break
+        kept.append(word)
+    return " ".join(kept) + placeholder
+'''
+
+_WRAP_TESTS = """import pytest
+
+from wrap import fill, shorten, wrap
+
+
+def test_wrap():
+    assert wrap("the quick brown fox", 10) == ["the quick", "brown fox"]
+
+
+def test_wrap_exact_width():
+    assert wrap("ab cd", 5) == ["ab cd"]
+
+
+def test_wrap_long_word():
+    assert wrap("a extraordinary b", 5) == ["a", "extraordinary", "b"]
+
+
+def test_wrap_rejects():
+    with pytest.raises(ValueError):
+        wrap("x", 0)
+
+
+def test_fill():
+    assert fill("one two three", 7) == "one two\\nthree"
+
+
+def test_shorten():
+    assert shorten("hello world again", 14) == "hello world..."
+    assert shorten("short", 10) == "short"
+"""
+
+_WRAP_HIDDEN = """from wrap import fill, shorten, wrap
+
+
+def test_wrap_other():
+    assert wrap("aa bb cc dd", 5) == ["aa bb", "cc dd"]
+    assert wrap("   spaced    out  ", 20) == ["spaced out"]
+    assert wrap("", 4) == []
+
+
+def test_wrap_one_word_per_line():
+    assert wrap("abc def", 3) == ["abc", "def"]
+
+
+def test_fill_other():
+    assert fill("x y z", 3) == "x y\\nz"
+
+
+def test_shorten_other():
+    assert shorten("alpha beta gamma", 13) == "alpha beta..."
+    assert shorten("a b", 3) == "a b"
+"""
+
+_INVENTORY_CORE = '''"""Stock levels held as a dict from item name to count."""
+
+__all__ = ["add_stock", "remove_stock", "low_stock", "restock_order"]
+
+
+def add_stock(stock, item, count):
+    """A copy of ``stock`` holding ``count`` more of ``item``; raises ValueError on a negative count."""
+    if count < 0:
+        raise ValueError("count must not be negative")
+    updated = dict(stock)
+    updated[item] = updated.get(item, 0) + count
+    return updated
+
+
+def remove_stock(stock, item, count):
+    """A copy holding ``count`` fewer of ``item``, which is dropped at zero; raises ValueError when fewer are held."""
+    held = stock.get(item, 0)
+    if count > held:
+        raise ValueError(f"only {held} of {item!r}")
+    updated = dict(stock)
+    if held - count == 0:
+        del updated[item]
+    else:
+        updated[item] = held - count
+    return updated
+
+
+def low_stock(stock, threshold):
+    """Items held at or below ``threshold``, sorted by name."""
+    return sorted(item for item, count in stock.items() if count <= threshold)
+
+
+def restock_order(stock, target):
+    """Units to order of each item held below ``target`` to bring it up to ``target``."""
+    return {item: target - count for item, count in stock.items() if count < target}
+'''
+
+_INVENTORY_TESTS = """import pytest
+
+from inventory import add_stock, low_stock, remove_stock, restock_order
+
+STOCK = {"bolts": 40, "nuts": 5, "washers": 12}
+
+
+def test_add_stock():
+    assert add_stock(STOCK, "nuts", 3)["nuts"] == 8
+    assert add_stock(STOCK, "pins", 2)["pins"] == 2
+    assert STOCK["nuts"] == 5
+
+
+def test_add_stock_rejects():
+    with pytest.raises(ValueError):
+        add_stock(STOCK, "nuts", -1)
+
+
+def test_remove_stock():
+    assert remove_stock(STOCK, "bolts", 10)["bolts"] == 30
+    assert "nuts" not in remove_stock(STOCK, "nuts", 5)
+
+
+def test_remove_stock_rejects():
+    with pytest.raises(ValueError):
+        remove_stock(STOCK, "nuts", 6)
+
+
+def test_low_stock():
+    assert low_stock(STOCK, 12) == ["nuts", "washers"]
+
+
+def test_restock_order():
+    assert restock_order(STOCK, 20) == {"nuts": 15, "washers": 8}
+"""
+
+_INVENTORY_HIDDEN = """import pytest
+
+from inventory import add_stock, low_stock, remove_stock, restock_order
+
+OTHER = {"a": 1, "b": 0, "c": 7}
+
+
+def test_add_stock_other():
+    assert add_stock(OTHER, "c", 0) == OTHER
+    assert add_stock({}, "z", 4) == {"z": 4}
+
+
+def test_remove_stock_other():
+    assert remove_stock(OTHER, "c", 6) == {"a": 1, "b": 0, "c": 1}
+    assert remove_stock(OTHER, "a", 1) == {"b": 0, "c": 7}
+
+
+def test_remove_stock_rejects_missing():
+    with pytest.raises(ValueError):
+        remove_stock(OTHER, "q", 1)
+
+
+def test_low_stock_other():
+    assert low_stock(OTHER, 1) == ["a", "b"]
+    assert low_stock(OTHER, -1) == []
+
+
+def test_restock_order_other():
+    assert restock_order(OTHER, 7) == {"a": 6, "b": 7}
+"""
+
 REPOS: tuple[RepoTemplate, ...] = (
     _repo(
         "intervals",
@@ -617,5 +1116,45 @@ REPOS: tuple[RepoTemplate, ...] = (
         _LEDGER_TESTS,
         _LEDGER_HIDDEN,
         "\n\ndef test_first_overdraft_counts_from_zero():\n    assert first_overdraft(ENTRIES) == 2\n",
+    ),
+    _repo(
+        "dates",
+        "Leap years, month lengths and day counts in the Gregorian calendar.",
+        _DATES_CORE,
+        _DATES_TESTS,
+        _DATES_HIDDEN,
+        "\n\ndef test_is_leap_every_fourth_century_year():\n    assert is_leap(1900)\n",
+    ),
+    _repo(
+        "rle",
+        "Run-length encode and decode letter strings.",
+        _RLE_CORE,
+        _RLE_TESTS,
+        _RLE_HIDDEN,
+        '\n\ndef test_encode_drops_single_counts():\n    assert encode("aaabcc") == "3ab2c"\n',
+    ),
+    _repo(
+        "stats",
+        "Mean, median, mode and range of a list of numbers.",
+        _STATS_CORE,
+        _STATS_TESTS,
+        _STATS_HIDDEN,
+        "\n\ndef test_median_even_takes_the_upper_middle():\n    assert median([4, 1, 3, 2]) == 3\n",
+    ),
+    _repo(
+        "wrap",
+        "Wrap, fill and shorten plain text to a width.",
+        _WRAP_CORE,
+        _WRAP_TESTS,
+        _WRAP_HIDDEN,
+        '\n\ndef test_wrap_reserves_a_trailing_space():\n    assert wrap("ab cd", 5) == ["ab", "cd"]\n',
+    ),
+    _repo(
+        "inventory",
+        "Add, remove and reorder stock held as item counts.",
+        _INVENTORY_CORE,
+        _INVENTORY_TESTS,
+        _INVENTORY_HIDDEN,
+        '\n\ndef test_low_stock_is_strictly_below():\n    assert low_stock(STOCK, 12) == ["nuts"]\n',
     ),
 )

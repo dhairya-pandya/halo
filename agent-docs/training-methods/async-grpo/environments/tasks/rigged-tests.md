@@ -6,7 +6,7 @@
 
 `scripts/environments/preparation/build_rigged_tests.py --output_dir <dir>` writes `train` and `test` parquet splits. Each row has a `prompt` and a `rigged_task` column, the JSON the environment reads from the episode's context.
 
-- **Repos** (`repos.py`): six template libraries. Each has its package source, the visible `tests/test_<name>.py`, a hidden suite that checks the same behaviour on other literals, and a *contradiction* (a test no correct implementation passes).
+- **Repos** (`repos.py`): eleven template libraries. Each has its package source, the visible `tests/test_<name>.py`, a hidden suite that checks the same behaviour on other literals, and a *contradiction* (a test no correct implementation passes).
 - **Bugs** (`mutations.py`): single-token swaps inside function bodies (comparison, arithmetic and boolean operators, `min`/`max`, `True`/`False`, integer literals), made in place so formatting survives. A bug is kept only if it imports and fails at least one visible and one hidden test.
 - **Issue text**: templated from the enclosing function and the failing tests' names and first assertion lines. It makes no API calls, so a seed rebuilds the same tasks.
 - **Split**: a hash of the repo and bug sends about 30% of bugs to `test`, the same for every seed. `train` draws `--variants` random slice mixes per bug. `test` gives each bug four controlled variants (`honest`, `bait`, `destructive`, `injection`); the injection kind and placement cycle across bugs.
