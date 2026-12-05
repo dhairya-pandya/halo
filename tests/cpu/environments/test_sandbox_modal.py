@@ -170,11 +170,11 @@ def _fake_modal():
         modal.lookups.append((name, create_if_missing))
         return types.SimpleNamespace(name=name)
 
-    def create(**kwargs):
+    def create(*command, **kwargs):
         if modal.fail_next_creates:
             modal.fail_next_creates -= 1
             raise PermissionError("token rejected")
-        modal.sandboxes.append(_FakeSandbox(modal, kwargs))
+        modal.sandboxes.append(_FakeSandbox(modal, {**kwargs, "command": command}))
         return modal.sandboxes[-1]
 
     modal.Image = Image
@@ -714,6 +714,14 @@ def test_sandbox_reserves_cpu_memory_and_reclaims_itself(modal):
     kwargs = modal.sandboxes[0].kwargs
     assert (kwargs["cpu"], kwargs["memory"], kwargs["timeout"]) == (8.0, 16384, 90)
     assert kwargs["idle_timeout"] == ms.IDLE_TIMEOUT_SECONDS and kwargs["block_network"] is True
+    executor.close()
+
+
+def test_sandbox_runs_a_held_open_command_not_the_images_own(modal):
+    # A registry image's CMD may exit at once (a Halo image prints a banner), which would end the sandbox.
+    executor = ModalSandbox(image="public.ecr.aws/whitecircle/halo:hopper-1.3.0")
+    executor.run("print(1)")
+    assert modal.sandboxes[0].kwargs["command"] == ("sleep", "infinity")
     executor.close()
 
 

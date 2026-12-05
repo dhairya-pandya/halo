@@ -163,7 +163,7 @@ A new sandbox starts without the open sessions' directories. A session that had 
 | Option | Default | Meaning |
 |---|---|---|
 | `app_name` | `halo-sandbox` | The Modal app that owns the sandbox |
-| `image` | Debian slim, Python 3.12, `gcc`, `g++` | A registry tag or a `modal.Image` with `python3` |
+| `image` | Debian slim, Python 3.12, `gcc`, `g++` | A registry tag or a `modal.Image` with `python3`; the sandbox runs `sleep infinity`, not the image's own command, so an image whose command exits (a Halo image) stays up |
 | `cpu` / `memory_mb` | 4 / 8192 | What the sandbox reserves |
 | `max_concurrency` | `int(cpu)`, at least 1 | Runs executing at once; `memory_mb` must hold that many at the larger memory limit |
 | `sandbox_timeout` | 86400 s | Sandbox lifetime (Modal's maximum); runs in flight when it ends are `error` |

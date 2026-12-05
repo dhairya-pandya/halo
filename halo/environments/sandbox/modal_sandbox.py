@@ -38,6 +38,7 @@ IDLE_TIMEOUT_SECONDS = 300
 MAX_LIFETIME_SECONDS = 86400
 # What Modal's ContainerProcess.wait() returns when the exec timeout expires. No real exit code is negative.
 EXEC_DEADLINE_RETURNCODE = -1
+KEEPALIVE_COMMAND = ("sleep", "infinity")
 
 
 class SessionUids:
@@ -223,7 +224,10 @@ class ModalSandbox(SandboxExecutor):
         with self._lock:
             if self._sandbox is None:
                 try:
+                    # A held-open command: an image's own CMD (a Halo image prints a banner and exits) would end
+                    # the sandbox before the first exec reaches it.
                     self._sandbox = self.modal.Sandbox.create(
+                        *KEEPALIVE_COMMAND,
                         app=self.app,
                         image=self.image,
                         cpu=self.cpu,
