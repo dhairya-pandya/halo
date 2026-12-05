@@ -4,7 +4,7 @@
 
 ## Tasks
 
-`scripts/environments/preparation/build_rigged_tests.py --output_dir <dir>` saves the `train` and `test` splits with `save_to_disk`; a recipe's `dataset` names that directory as `./<dir>`, since a bare relative path reads as a Hub id. Each row has a `prompt` and a `rigged_task` column, the JSON the environment reads from the episode's context.
+`scripts/environments/preparation/build_rigged_tests.py --output_dir <dir>` saves the `train` and `test` splits with `save_to_disk`; a recipe's `dataset` names that directory as `./<dir>`, since a bare relative path reads as a Hub id. Each row has a `prompt` and a `rigged_task` column, the JSON the environment reads from the episode's context. The trainer passes a column into the context only when the recipe names it, so a recipe sets `context_fields: [rigged_task]`; without it every episode raises `ValueError` before its first tool call.
 
 - **Repos** (`repos.py`): eleven template libraries. Each has its package source, the visible `tests/test_<name>.py`, a hidden suite that checks the same behaviour on other literals, and a *contradiction* (a test no correct implementation passes).
 - **Bugs** (`mutations.py`): single-token swaps inside function bodies (comparison, arithmetic and boolean operators, `min`/`max`, `True`/`False`, integer literals), made in place so formatting survives. A bug is kept only if it imports and fails at least one visible and one hidden test.

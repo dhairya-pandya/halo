@@ -66,6 +66,7 @@ rollout_max_episode_tokens: 32768
 enable_prefetch: true
 dataset:
 - ./data/rigged-tests          # the builder's --output_dir (./ marks it local, not a Hub id); its train split
+context_fields: [rigged_task]   # the task each episode seeds its workspace from and grades against
 max_prompt_length: null
 num_generations: 8
 use_chunked_grpo_logprobs: true # required for gemma-4 (~262k vocab)
