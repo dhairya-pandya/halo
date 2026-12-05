@@ -51,6 +51,19 @@ def test_matches_fp64_reference(monkeypatch, chunk, scaling):
         torch.testing.assert_close(got.double(), want, rtol=1e-4, atol=1e-4, msg=f"{name} grad")
 
 
+def test_fp64_inputs_stay_fp64(monkeypatch):
+    """fp64 inputs keep fp64 through the log-sum-exp and the gradient accumulators, so they match fp64 SDPA at fp64
+    tolerance."""
+    monkeypatch.setattr(chunked_causal, "resolve_chunk_rows", lambda *_: 8)
+    inputs, grad = _inputs(torch.float64)
+    out, grads = _run(chunked_causal_attention, inputs, grad, 0.125)
+    ref_out, ref_grads = _run(_reference, inputs, grad, 0.125)
+    torch.testing.assert_close(out, ref_out)
+    for name, got, want in zip(("query", "key", "value"), grads, ref_grads, strict=True):
+        assert got.dtype == torch.float64, name
+        torch.testing.assert_close(got, want, msg=f"{name} grad")
+
+
 def test_a_frozen_key_gets_no_gradient(monkeypatch):
     monkeypatch.setattr(chunked_causal, "resolve_chunk_rows", lambda *_: 8)
     (query, key, value), grad = _inputs(torch.float32)

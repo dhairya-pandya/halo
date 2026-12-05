@@ -346,10 +346,12 @@ def test_unmasked_global_layers_past_the_budget_take_chunked_attention():
         grad = torch.randn(1, q_len, heads, dim, **shape)
         q2, k2, v2 = (t.detach().clone().requires_grad_() for t in (q, k, v))
         before = len(calls)
+        # The calls left on SDPA run fp64 there, which only its math kernel takes; the dispatch reads the head width.
         with (
             patch.object(sdpa_flex_sliding, "MATMUL_GLOBAL_BUDGET_BYTES", 0),
             patch.object(sdpa_flex_sliding, "chunked_causal_attention", _counting(chunked_causal_attention, calls)),
             patch.object(chunked_causal, "CHUNK_SCORE_BYTES", heads * 64 * seq * 4),
+            sdpa_kernel([SDPBackend.MATH]),
         ):
             out, _ = sdpa_flex_sliding.flex_sliding_attention(module, q, k, v, None, is_causal=is_causal)
         out.backward(grad)

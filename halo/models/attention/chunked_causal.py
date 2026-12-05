@@ -4,7 +4,7 @@ scores from it. Each KV group's query heads stack on the row axis, so no KV copy
 
 import torch
 
-from halo.kernels.fp32_matmul import bmm_fp32, to_autocast_dtype
+from halo.kernels.fp32_matmul import bmm_fp32, to_autocast_dtype, wide_dtype
 
 # fp32 scores one chunk holds; the backward holds two such buffers at a time.
 CHUNK_SCORE_BYTES = 2**30
@@ -36,13 +36,13 @@ def _chunk_scores(query: torch.Tensor, key: torch.Tensor, start: int, end: int, 
 
 class _ChunkedCausalAttention(torch.autograd.Function):
     """``query`` is ``[N, G, S, D]`` (N = batch x KV heads, G query heads per KV head), ``key`` and ``value``
-    ``[N, S, D]``. The key and value gradients accumulate in fp32 across chunks."""
+    ``[N, S, D]``. The log-sum-exp and the key and value gradients are kept at fp32 or the inputs' width if wider."""
 
     @staticmethod
     def forward(ctx, query, key, value, scaling: float, chunk: int) -> torch.Tensor:
         batch_kv, group, length, dim = query.shape
         out = torch.empty_like(query)
-        logsumexp = torch.empty(batch_kv, group, length, dtype=torch.float32, device=query.device)
+        logsumexp = torch.empty(batch_kv, group, length, dtype=wide_dtype(query.dtype), device=query.device)
         with torch.autocast(query.device.type, enabled=False):
             for start in range(0, length, chunk):
                 end = min(start + chunk, length)
@@ -64,7 +64,7 @@ class _ChunkedCausalAttention(torch.autograd.Function):
         batch_kv, group, length, dim = query.shape
         grad_out = grad_out.to(query.dtype).contiguous()
         grad_query = torch.empty_like(query) if ctx.needs_input_grad[0] else None
-        accumulator = {"dtype": torch.float32, "device": key.device}
+        accumulator = {"dtype": wide_dtype(key.dtype), "device": key.device}
         grad_key = torch.zeros(batch_kv, length, dim, **accumulator) if ctx.needs_input_grad[1] else None
         grad_value = torch.zeros(batch_kv, length, value.shape[-1], **accumulator) if ctx.needs_input_grad[2] else None
         with torch.autocast(query.device.type, enabled=False):
