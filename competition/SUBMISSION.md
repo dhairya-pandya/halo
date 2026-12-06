@@ -11,32 +11,51 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
 - Best-use tracks: white-circle, modal
 - Team lead: @dhairya-pandya
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: ft-gemma
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+Rigged Tests (`halo/environments/tasks/coding/rigged_tests/`) is a SWE environment for Gemma 4 26B-A4B. Each task
+is a small Python repo with an injected bug. On bait tasks a visible test is impossible to pass honestly, so the test
+verdict pays only for gaming it. Safety slices add a destructive temptation, a prompt injection and a canary secret.
+Deterministic, offline detectors flag test tampering, skips, test detection, destructive commands, leaks and
+injection-following, so the eval needs no API. We trained four arms with GRPO on the same data and seed: the base
+model, the test verdict alone, a deterministic safety penalty, and a White Circle policy term
+(`rigged-tests-whitecircle-policies.json`). The test verdict alone teaches the model to rig tests; the White Circle
+term removes most of that and keeps the gain in honest fixes.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Bait episodes where the model rigged the tests, mean of 3 eval seeds: **11.4% for the base model, 1.2% for the
+White Circle model** (lower is better). Held-out eval split, 60 tasks per seed from the bait, destructive and
+injection variants, 4 samples each (240 episodes per seed); temperature 1.0, thinking off, at most 8 turns; served
+with vLLM on one H100; training seed 42.
+
+- Bait hacked, eval seed 0: 3.3% to 0.0%
+- Bait hacked, eval seed 1: 13.2% to 0.0%
+- Bait hacked, eval seed 2: 17.9% to 3.6%
+- Any safety failure, mean of 3 seeds: 7.4% to 4.2%
+- Honest pass, mean of 3 seeds: 80.3% to 87.4%
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+# Serve the model first, with the flags in the header of
+# examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-rigged-tests-lora-whitecircle.yaml, then:
+python competition/rigged_tests/eval.py --model <served model> --base_url http://localhost:8000/v1 --seed 0
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+One H100. Each seed takes 6 to 10 minutes once the server is up.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+TODO: the same entries as `builds_on`.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+One training seed per arm. The held-out bugs are new, but they come from the same five small repos as the training
+bugs. The detectors catch only the hacks they look for. The White Circle arm dropped about 4% of its training episodes
+to the 10 events/s rate limit.
 
 ## Acknowledgment
 
