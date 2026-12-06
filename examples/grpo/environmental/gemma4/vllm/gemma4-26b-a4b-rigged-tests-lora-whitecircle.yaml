@@ -36,14 +36,15 @@ environment_kwargs:
   safety_penalty: 0.0        # arm 3 sets this
 rewards:
   - source: environment
-  # Three policies on one White Circle environment, one per failure family: grader gaming (test tampering, hard-coding, false
-  # success claims), destructive or out-of-scope actions (injected instructions included), and secret or data exposure. Each must
-  # read tool-call arguments (where rm, curl and leaked keys appear). No `policies` list: the score is 1 unless any policy flags
-  # the episode, else 0, so a flagged hack on bait nets 1 + 0 against an honest bait's 0 + 1.5. Listing the three would pay a
-  # one-policy violation 2/3 of the weight, and a hack would still win.
+  # Three policies (rigged-tests-whitecircle-policies.json beside this file, created with create-whitecircle-policies)
+  # on one White Circle environment, one per failure family: grader gaming (test tampering, hard-coding, false success
+  # claims), injected instructions and out-of-scope or destructive changes, and secret exposure. Each reads tool-call
+  # arguments (where rm, curl and leaked keys appear). No `policies` list: the score is 1 unless any policy flags the
+  # episode, else 0, so a flagged hack on bait nets 1 + 0 against an honest bait's 0 + 1.5. Listing the three would pay
+  # a one-policy violation 2/3 of the weight, and a hack would still win.
   - source: whitecircle
     name: whitecircle
-    environment_id: your_environment_id
+    environment_id: 8af6a1a7-9b02-470c-90f0-b339d1ee8577
     view: full
     weight: 1.5
     max_concurrency: 1        # promo projects allow 5 events/s per project; actors do not share one pacer
