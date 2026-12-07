@@ -108,11 +108,11 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/runtime-terror/gemma-4-26b-a4b-rigged-tests-whitecircle"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-rigged-tests-lora-whitecircle.yaml"            # path of the Halo config you trained with
   command: "CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python scripts/training/grpo/environmental.py examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-rigged-tests-lora-whitecircle.yaml"           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/runtime-terror/rigged-tests"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "scripts/environments/preparation/build_rigged_tests.py"      # path of the code that generated it
   generated_with: []    # none: build_rigged_tests.py mutates the repos deterministically, with templated issue text. Models that generated the data, each as "<service>: <model>"
   eval_command: "python competition/rigged_tests/eval.py --model <served model> --base_url http://localhost:8000/v1 --seed 0"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
