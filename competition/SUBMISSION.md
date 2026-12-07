@@ -49,7 +49,8 @@ One H100. Each seed takes 6 to 10 minutes once the server is up.
 
 ## What it builds on
 
-TODO: the same entries as `builds_on`.
+Nothing: `builds_on` is empty. The environment, its task generator, detectors and eval are our own, on top of Halo and
+the base model, `google/gemma-4-26B-A4B-it`.
 
 ## Limits
 
