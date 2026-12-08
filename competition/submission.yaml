@@ -34,7 +34,7 @@ partner_tracks: ["modal"]
 title: "Chunked global attention and a fused softcapped head for Gemma 4 SFT"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "Two changes to Gemma 4 SFT in Halo. Gemma 4's global layers (head_dim 512) fell back to stock SDPA once a sequence passed the eager matmul budget; halo/models/attention/chunked_causal.py now runs them as chunked causal attention (dispatched from sdpa_flex_sliding.py), which keeps the matmul path's speed without materializing the full score matrix (3.2x to 3.75x faster than the fallback per layer from 8k to 32k tokens on one B200). Gemma4ForConditionalGeneration materialized bf16 logits over its 262,144-entry vocabulary, softcapped them and took the loss; halo/kernels/softcap_cross_entropy.py fuses the softcap, loss, token accuracy and entropy into one Triton pass over the head's output and writes the gradient in place (halo/models/families/gemma4.py patches the training forward, reached from the run's Liger request). On the reference row gemma4-26b-a4b-sft-ep2 on 2x B200 the geometric-mean gain is 1.0815: 1.220x at 4k batch 2, 1.419x at 8k batch 1, the other measured points within noise, and peak memory 1.4 to 11.9 GiB lower at every point."
+description: "Two changes to Gemma 4 SFT in Halo. Gemma 4's global layers (head_dim 512) fell back to stock SDPA once a sequence passed the eager matmul budget; halo/models/attention/chunked_causal.py now runs them as chunked causal attention (dispatched from sdpa_flex_sliding.py), which keeps the matmul path's speed without materializing the full score matrix (3.2x to 3.75x faster than the fallback per layer from 8k to 32k tokens on one B200). Gemma4ForConditionalGeneration materialized bf16 logits over its 262,144-entry vocabulary, softcapped them and took the loss; halo/kernels/softcap_cross_entropy.py fuses the softcap, loss, token accuracy and entropy into one Triton pass over the head's output and writes the gradient in place (halo/models/families/gemma4.py patches the training forward, reached from the run's Liger request). On the reference row gemma4-26b-a4b-sft-ep2 on 2x B300 the geometric-mean gain is 1.4327 over the 9 points both sides fit (32k fits on neither): 1.833x at 16k, 1.436x and 1.476x at 8k batch 1 and 2, 1.126x at 2k batch 8, 1.035x at 1k batch 16, 5.617x at 4k batch 5, where the base runs at the edge of the GPU's memory, and the three batch-1 points up to 4k within noise. Peak memory is 1.4 to 31.3 GiB lower at every point."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -57,7 +57,7 @@ run:
   command: "python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-sft-ep2 --point 8192x1"       # ONE command that reproduces your result
   config: "scripts/benchmarks/reference/configs/gemma4-26b-a4b-sft-ep2.yaml"        # path of the configuration it uses, if any
   gpus: 2           # GPUs it needs, 1 to 8, on one node
-  hardware: "B200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "B300"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: 1     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -72,65 +72,70 @@ result:
   unit: tokens/s/GPU
   repeats: 3
   seed: 42
-  baseline: 10206.1
-  value: 11037.7
+  baseline: 9045.6
+  value: 12959.6
   conditions: 'reference row gemma4-26b-a4b-sft-ep2 (scripts/benchmarks/reference/rows.yaml), 25 steps, one discarded warm-up
-    launch per side, 3 interleaved repeats per side, base b33183caa566f75af85d7d9d71b53f28ac91bd47, gain 1.0815 (+8.15%):
-    the geometric mean of the speedups of the 7 points both sides fit, a point within noise counted as 1.0 (seq 1k, batch
-    1; seq 1k, largest batch that fits (8); seq 2k, batch 1; seq 2k, largest batch that fits (4); seq 4k, batch 1). Not measured:
-    seq 16k, batch 1 does not fit on the base and head; seq 16k, largest batch that fits (1) does not fit on the base and
-    head; seq 32k, batch 1 does not fit on the base and head; seq 32k, largest batch that fits (1) does not fit on the base
-    and head. Checks passed on every repeat: finite_loss, batch_digests, order, data, step1_loss, loss_band, loss_mean. Peak
-    allocated GiB, base/head: seq 1k, batch 1 101.7/100.3; seq 1k, largest batch that fits (8) 154.4/143.6; seq 2k, batch
-    1 101.7/100.3; seq 2k, largest batch that fits (4) 157.8/147.1; seq 4k, batch 1 121.7/117.5; seq 4k, largest batch that
-    fits (2) 151.5/139.7; seq 8k, batch 1 151.4/139.5; seq 8k, largest batch that fits (1) 151.4/139.5; seq 16k, batch 1 -/-;
-    seq 16k, largest batch that fits (1) -/-; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds
-    from launch to the end of step 1, base/head: seq 1k, batch 1 43.0/42.9; seq 1k, largest batch that fits (8) 43.4/46.5;
-    seq 2k, batch 1 43.3/44.0; seq 2k, largest batch that fits (4) 43.9/43.6; seq 4k, batch 1 42.4/41.5; seq 4k, largest batch
-    that fits (2) 44.1/43.3; seq 8k, batch 1 42.1/41.3; seq 8k, largest batch that fits (1) 42.1/41.3; seq 16k, batch 1 -/-;
-    seq 16k, largest batch that fits (1) -/-; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds
-    from launch to the start of the measured window, base/head: seq 1k, batch 1 44.0/44.0; seq 1k, largest batch that fits
-    (8) 46.5/49.8; seq 2k, batch 1 44.4/45.4; seq 2k, largest batch that fits (4) 47.6/46.5; seq 4k, batch 1 44.2/43.2; seq
-    4k, largest batch that fits (2) 47.7/46.2; seq 8k, batch 1 46.6/44.4; seq 8k, largest batch that fits (1) 46.6/44.4; seq
-    16k, batch 1 -/-; seq 16k, largest batch that fits (1) -/-; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1)
-    -/-. Step-1 gradient norm, the base''s median and range and the head''s median, printed and not judged: seq 1k, batch
-    1 825.1 (820.5 to 826.2)/842.7; seq 1k, largest batch that fits (8) 598.1 (598.1 to 598.1)/602.3; seq 2k, batch 1 410.3
-    (410.3 to 410.3)/413.2; seq 2k, largest batch that fits (4) 453.9 (453.9 to 453.9)/455.6; seq 4k, batch 1 291.3 (291.3
-    to 291.3)/291.5; seq 4k, largest batch that fits (2) 1,349.3 (1,336.8 to 1,370.4)/867.6; seq 8k, batch 1 337.1 (336.9
-    to 337.6)/321.1; seq 8k, largest batch that fits (1) 337.1 (336.9 to 337.6)/321.1; seq 16k, batch 1 - (- to -)/-; seq
-    16k, largest batch that fits (1) - (- to -)/-; seq 32k, batch 1 - (- to -)/-; seq 32k, largest batch that fits (1) - (-
-    to -)/-. The update record, printed and not judged: the fewest parameters an optimizer step ran over while they held a
-    gradient, base/head, and whether every repeat''s optimizer steps matched the first base repeat''s: seq 1k, batch 1 627/627,
-    as the first base repeat; seq 1k, largest batch that fits (8) 627/627, as the first base repeat; seq 2k, batch 1 627/627,
-    as the first base repeat; seq 2k, largest batch that fits (4) 627/627, as the first base repeat; seq 4k, batch 1 627/627,
-    as the first base repeat; seq 4k, largest batch that fits (2) 627/627, as the first base repeat; seq 8k, batch 1 627/627,
-    as the first base repeat; seq 8k, largest batch that fits (1) 627/627, as the first base repeat.'
+    launch per side, 3 interleaved repeats per side, base b33183caa566f75af85d7d9d71b53f28ac91bd47, gain 1.4327 (+43.27%):
+    the geometric mean of the speedups of the 9 points both sides fit, a point within noise counted as 1.0 (seq 1k, batch
+    1; seq 2k, batch 1; seq 4k, batch 1). Not measured: seq 32k, batch 1 does not fit on the base and head; seq 32k, largest
+    batch that fits (1) does not fit on the base and head. Checks passed on every repeat: finite_loss, batch_digests, order,
+    data, step1_loss, loss_band, loss_mean. Peak allocated GiB, base/head: seq 1k, batch 1 101.7/100.3; seq 1k, largest batch
+    that fits (16) 230.9/208.2; seq 2k, batch 1 101.7/100.3; seq 2k, largest batch that fits (8) 224.9/200.0; seq 4k, batch
+    1 121.7/117.5; seq 4k, largest batch that fits (5) 261.6/230.3; seq 8k, batch 1 151.4/139.5; seq 8k, largest batch that
+    fits (2) 225.0/200.1; seq 16k, batch 1 225.1/200.2; seq 16k, largest batch that fits (1) 225.1/200.2; seq 32k, batch 1
+    -/-; seq 32k, largest batch that fits (1) -/-. Median seconds from launch to the end of step 1, base/head: seq 1k, batch
+    1 44.4/44.3; seq 1k, largest batch that fits (16) 46.4/44.8; seq 2k, batch 1 44.0/43.3; seq 2k, largest batch that fits
+    (8) 45.7/45.2; seq 4k, batch 1 44.8/44.1; seq 4k, largest batch that fits (5) 47.5/44.8; seq 8k, batch 1 46.6/45.6; seq
+    8k, largest batch that fits (2) 48.7/45.6; seq 16k, batch 1 48.9/47.3; seq 16k, largest batch that fits (1) 48.9/47.3;
+    seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Median seconds from launch to the start of the measured
+    window, base/head: seq 1k, batch 1 45.5/45.4; seq 1k, largest batch that fits (16) 51.0/49.3; seq 2k, batch 1 45.2/44.7;
+    seq 2k, largest batch that fits (8) 50.3/49.5; seq 4k, batch 1 46.6/45.8; seq 4k, largest batch that fits (5) 70.8/49.6;
+    seq 8k, batch 1 50.4/48.5; seq 8k, largest batch that fits (2) 55.2/50.0; seq 16k, batch 1 57.7/52.3; seq 16k, largest
+    batch that fits (1) 57.7/52.3; seq 32k, batch 1 -/-; seq 32k, largest batch that fits (1) -/-. Step-1 gradient norm, the
+    base''s median and range and the head''s median, printed and not judged: seq 1k, batch 1 825.6 (817.5 to 840.7)/814.1;
+    seq 1k, largest batch that fits (16) 1,201.3 (1,201.3 to 1,201.3)/1,202.4; seq 2k, batch 1 410.3 (410.3 to 410.3)/413.2;
+    seq 2k, largest batch that fits (8) 404.8 (404.8 to 404.8)/351.8; seq 4k, batch 1 291.3 (291.3 to 291.3)/291.5; seq 4k,
+    largest batch that fits (5) 597.2 (596.2 to 605.5)/443.6; seq 8k, batch 1 337.4 (337.3 to 337.4)/321.1; seq 8k, largest
+    batch that fits (2) 348.6 (348.4 to 348.9)/370.4; seq 16k, batch 1 565.2 (563.9 to 568.1)/539.4; seq 16k, largest batch
+    that fits (1) 565.2 (563.9 to 568.1)/539.4; seq 32k, batch 1 - (- to -)/-; seq 32k, largest batch that fits (1) - (- to
+    -)/-. The update record, printed and not judged: the fewest parameters an optimizer step ran over while they held a gradient,
+    base/head, and whether every repeat''s optimizer steps matched the first base repeat''s: seq 1k, batch 1 627/627, as the
+    first base repeat; seq 1k, largest batch that fits (16) 627/627, as the first base repeat; seq 2k, batch 1 627/627, as
+    the first base repeat; seq 2k, largest batch that fits (8) 627/627, as the first base repeat; seq 4k, batch 1 627/627,
+    as the first base repeat; seq 4k, largest batch that fits (5) 627/627, as the first base repeat; seq 8k, batch 1 627/627,
+    as the first base repeat; seq 8k, largest batch that fits (2) 627/627, as the first base repeat; seq 16k, batch 1 627/627,
+    as the first base repeat; seq 16k, largest batch that fits (1) 627/627, as the first base repeat.'
   points:
   - label: seq 1k, batch 1
-    baseline: 4454.4
-    value: 4402.7
-  - label: seq 1k, largest batch that fits (8)
-    baseline: 13772.4
-    value: 13972.8
+    baseline: 4431.5
+    value: 4413.6
+  - label: seq 1k, largest batch that fits (16)
+    baseline: 16444.5
+    value: 17025.2
   - label: seq 2k, batch 1
-    baseline: 8556.4
-    value: 8243.8
-  - label: seq 2k, largest batch that fits (4)
-    baseline: 15399.1
-    value: 15713.8
+    baseline: 8234.4
+    value: 8169.4
+  - label: seq 2k, largest batch that fits (8)
+    baseline: 16976.5
+    value: 19109.2
   - label: seq 4k, batch 1
-    baseline: 11721.7
-    value: 11881.3
-  - label: seq 4k, largest batch that fits (2)
-    baseline: 12218.3
-    value: 14903.5
+    baseline: 12056.9
+    value: 12160.7
+  - label: seq 4k, largest batch that fits (5)
+    baseline: 3411.6
+    value: 19163.5
   - label: seq 8k, batch 1
-    baseline: 9964.3
-    value: 14134.5
-  - label: seq 8k, largest batch that fits (1)
-    baseline: 9964.3
-    value: 14134.5
-
+    baseline: 10275.2
+    value: 14758.7
+  - label: seq 8k, largest batch that fits (2)
+    baseline: 11566.6
+    value: 17067.0
+  - label: seq 16k, batch 1
+    baseline: 8141.0
+    value: 14924.1
+  - label: seq 16k, largest batch that fits (1)
+    baseline: 8141.0
+    value: 14924.1
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
 # ------------------------------------------------------------------------------------------------------------
@@ -170,7 +175,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: "Modal: every GPU measurement of this submission ran on Modal (the reference row and kernel benchmarks on B200, the GPU tests on B200), through team scripts that run the kit unchanged in the public Halo image."          # which partner platforms you used, and for what
+  used: "Modal: every GPU measurement of this submission ran on Modal (the reference row on 2x B300 and 2x B200, the kernel benchmarks and GPU tests on B200), through team scripts that run the kit unchanged in the public Halo image."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -205,10 +210,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/results/gemma4-26b-a4b-sft-ep2-b200.result.json"]       # paths with logs, traces or profiles
+artifacts: ["competition/results/gemma4-26b-a4b-sft-ep2-b300.result.json", "competition/results/gemma4-26b-a4b-sft-ep2-b200.result.json"]       # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "The row was measured at head eaa1582a; later commits on this branch change only competition/. Step-1 numbers the kit prints and does not judge: at 4k batch 2 the step-1 gradient norm is 1,349 on the base (its SDPA fallback varies across repeats) and 868 on the head, which repeats exactly; the loss checks pass at every point. Tests: tests/cpu/kernels/test_chunked_causal.py, tests/gpu/kernels/test_sdpa_flex_sliding.py, tests/cpu/kernels/test_softcap_cross_entropy.py, tests/cpu/model_loading/test_gemma4_fused_head_request.py and tests/gpu/kernels/test_softcap_cross_entropy.py."           # free form: anything else the judges should know
-limitations: "Measured on 2x B200, not on the row's 2x B300: 16k and 32k do not fit on either side there, so the row records them as not fitting and the gain covers the 7 points that fit. Below the global layers' matmul budget (1k, 2k and 4k at batch 1) the attention change runs the same code as the base, and the fused head's saving there is within noise. The fused head applies to a training forward with labels and skip_logits, softcap at most 40 and a plain bias-free lm_head; every other call runs the upstream forward."     # free form: where it does not help, what it costs, what you did not test
+notes: "The row was measured at head 478d0ec4; later commits on this branch change only competition/. At 4k batch 5 the base reserves 264.9 of the B300's 268.6 GiB and its three repeats run 2,832 to 3,516 tokens/s/GPU, against 12,057 at batch 1, while the head reserves 236 GiB and runs 19,144 to 19,192: that point's 5.617x is mostly the base at the memory edge. Counted as 1.0, the gain over the other eight points would be about 1.18. An earlier full row on 2x B200, where 16k and 32k fit on neither side, measured 1.0815 (competition/results/gemma4-26b-a4b-sft-ep2-b200.result.json). Step-1 numbers the kit prints and does not judge: at 4k batch 2 the step-1 gradient norm is 1,349 on the base (its SDPA fallback varies across repeats) and 868 on the head, which repeats exactly; the loss checks pass at every point. Tests: tests/cpu/kernels/test_chunked_causal.py, tests/gpu/kernels/test_sdpa_flex_sliding.py, tests/cpu/kernels/test_softcap_cross_entropy.py, tests/cpu/model_loading/test_gemma4_fused_head_request.py and tests/gpu/kernels/test_softcap_cross_entropy.py."           # free form: anything else the judges should know
+limitations: "32k does not fit on either side on 2x B300, so the row records it as not fitting and the gain covers the 9 points that fit. The 4k batch 5 point depends on the base running at the edge of the GPU's memory (see notes). Below the global layers' matmul budget (1k, 2k and 4k at batch 1) the attention change runs the same code as the base, and the fused head's saving there is within noise. The fused head applies to a training forward with labels and skip_logits, softcap at most 40 and a plain bias-free lm_head; every other call runs the upstream forward."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
