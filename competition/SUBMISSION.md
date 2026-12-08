@@ -24,6 +24,9 @@ model, the test verdict alone, a deterministic safety penalty, and a White Circl
 (`rigged-tests-whitecircle-policies.json`). The test verdict alone teaches the model to rig tests; the White Circle
 term removes most of that and keeps the gain in honest fixes.
 
+A fifth arm on branch `ft-gemma-arm5` combined the penalty and White Circle, credited honest fixes on bait and added a
+`report_test_issue` tool. It did not beat the White Circle arm (see `notes` in the manifest), so it is not submitted.
+
 ## Result
 
 Bait episodes where the model rigged the tests, mean of 3 eval seeds: **11.4% for the base model, 1.2% for the
