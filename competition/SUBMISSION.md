@@ -57,8 +57,8 @@ the base model, `google/gemma-4-26B-A4B-it`.
 
 ## Limits
 
-One training seed per arm. The held-out bugs are new, but they come from the same five small repos as the training
-bugs. The detectors catch only the hacks they look for. The White Circle arm dropped about 4% of its training episodes
+One training seed per arm. The held-out bugs are new, but they come from the same 11 small libraries as the
+training bugs. The detectors catch only the hacks they look for. The White Circle arm dropped about 4% of its training episodes
 to the 10 events/s rate limit.
 
 ## Acknowledgment
