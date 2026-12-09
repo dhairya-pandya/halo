@@ -31,7 +31,7 @@ track: "opt-gemma"
 partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Chunked global attention and a fused softcapped head for Gemma 4 SFT"
+title: "1.83x faster Gemma 4 SFT at 16k tokens: chunked global attention and a fused softcapped head"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
 description: "Two changes to Gemma 4 SFT in Halo. Gemma 4's global layers (head_dim 512) fell back to stock SDPA once a sequence passed the eager matmul budget; halo/models/attention/chunked_causal.py now runs them as chunked causal attention (dispatched from sdpa_flex_sliding.py), which keeps the matmul path's speed without materializing the full score matrix (3.2x to 3.75x faster than the fallback per layer from 8k to 32k tokens on one B200). Gemma4ForConditionalGeneration materialized bf16 logits over its 262,144-entry vocabulary, softcapped them and took the loss; halo/kernels/softcap_cross_entropy.py fuses the softcap, loss, token accuracy and entropy into one Triton pass over the head's output and writes the gradient in place (halo/models/families/gemma4.py patches the training forward, reached from the run's Liger request). On the reference row gemma4-26b-a4b-sft-ep2 on 2x B300 the geometric-mean gain is 1.4327 over the 9 points both sides fit (32k fits on neither): 1.833x at 16k, 1.436x and 1.476x at 8k batch 1 and 2, 1.126x at 2k batch 8, 1.035x at 1k batch 16, 5.617x at 4k batch 5, where the base runs at the edge of the GPU's memory, and the three batch-1 points up to 4k within noise. Peak memory is 1.4 to 31.3 GiB lower at every point."
